@@ -157,6 +157,158 @@ def test_get_nonexistent_incident(client: TestClient):
 
 
 # --------------------------------------------------
+# Incident lifecycle tests
+# --------------------------------------------------
+
+def test_update_incident_status(client: TestClient):
+    """Verify a valid incident status update."""
+
+    created = client.post(
+        "/incidents",
+        json=valid_incident_payload(),
+    )
+
+    incident_id = created.json()["id"]
+
+    response = client.patch(
+        f"/incidents/{incident_id}/status",
+        json={"status": "investigating"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == incident_id
+    assert response.json()["status"] == "investigating"
+
+
+def test_complete_incident_lifecycle(client: TestClient):
+    """Verify an incident can progress through every lifecycle stage."""
+
+    created = client.post(
+        "/incidents",
+        json=valid_incident_payload(),
+    )
+
+    assert created.status_code == 201
+
+    incident_id = created.json()["id"]
+
+    lifecycle = [
+        "investigating",
+        "identified",
+        "mitigating",
+        "resolved",
+    ]
+
+    for next_status in lifecycle:
+        response = client.patch(
+            f"/incidents/{incident_id}/status",
+            json={"status": next_status},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["status"] == next_status
+
+    final_response = client.get(
+        f"/incidents/{incident_id}"
+    )
+
+    assert final_response.status_code == 200
+    assert final_response.json()["status"] == "resolved"
+
+
+def test_invalid_incident_status_transition(client: TestClient):
+    """An incident cannot move directly from received to resolved."""
+
+    created = client.post(
+        "/incidents",
+        json=valid_incident_payload(),
+    )
+
+    incident_id = created.json()["id"]
+
+    response = client.patch(
+        f"/incidents/{incident_id}/status",
+        json={"status": "resolved"},
+    )
+
+    assert response.status_code == 409
+
+    # Verify that the rejected transition did not modify the database.
+    current = client.get(f"/incidents/{incident_id}")
+
+    assert current.status_code == 200
+    assert current.json()["status"] == "received"
+
+
+def test_update_nonexistent_incident_status(client: TestClient):
+    """Updating a nonexistent incident should return 404."""
+
+    nonexistent_id = str(uuid4())
+
+    response = client.patch(
+        f"/incidents/{nonexistent_id}/status",
+        json={"status": "investigating"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Incident not found"
+
+
+def test_update_incident_with_invalid_status(client: TestClient):
+    """Unsupported status values should fail Pydantic validation."""
+
+    created = client.post(
+        "/incidents",
+        json=valid_incident_payload(),
+    )
+
+    incident_id = created.json()["id"]
+
+    response = client.patch(
+        f"/incidents/{incident_id}/status",
+        json={"status": "blocked"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_update_incident_status_after_resolution(client: TestClient):
+    """A resolved incident cannot transition to another status."""
+
+    created = client.post(
+        "/incidents",
+        json=valid_incident_payload(),
+    )
+
+    incident_id = created.json()["id"]
+
+    # Progress the incident through valid transitions.
+    for next_status in [
+        "investigating",
+        "identified",
+        "mitigating",
+        "resolved",
+    ]:
+        response = client.patch(
+            f"/incidents/{incident_id}/status",
+            json={"status": next_status},
+        )
+        assert response.status_code == 200
+
+    # Attempt to reopen the resolved incident.
+    rejected = client.patch(
+        f"/incidents/{incident_id}/status",
+        json={"status": "investigating"},
+    )
+
+    assert rejected.status_code == 409
+
+    current = client.get(f"/incidents/{incident_id}")
+
+    assert current.json()["status"] == "resolved"
+
+
+# --------------------------------------------------
 # Database error handling tests
 # --------------------------------------------------
 
@@ -214,4 +366,25 @@ def test_get_incident_database_error(
     assert response.status_code == 500
     assert response.json()["detail"] == (
         "Unable to retrieve incident. Please try again later."
+    )
+
+
+def test_update_incident_status_database_error(
+    client: TestClient,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        incident_routes,
+        "update_incident_status",
+        raise_database_error,
+    )
+
+    response = client.patch(
+        f"/incidents/{uuid4()}/status",
+        json={"status": "investigating"},
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Unable to update incident status. Please try again later."
     )

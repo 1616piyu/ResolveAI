@@ -4,12 +4,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
 
-from app.schemas.incident import IncidentCreate, IncidentResponse
+from app.schemas.incident import (
+    IncidentCreate,
+    IncidentResponse,
+    IncidentStatusUpdate,
+)
+
 from app.services.incident_service import (
     IncidentPersistenceError,
+    InvalidIncidentStatusTransition,
     create_incident,
     get_incident,
     list_incidents,
+    update_incident_status,
 )
 
 
@@ -38,7 +45,8 @@ def create_new_incident(
         return create_incident(incident)
 
     except IncidentPersistenceError as exc:
-        logger.error("Incident creation failed")
+        logger.exception("Incident creation failed")
+
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to create incident. Please try again later.",
@@ -65,10 +73,56 @@ def read_all_incidents(
         )
 
     except IncidentPersistenceError as exc:
-        logger.error("Incident listing failed")
+        logger.exception("Incident listing failed")
+
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to retrieve incidents. Please try again later.",
+        ) from exc
+
+
+# --------------------------------------------------
+# Update incident status
+# --------------------------------------------------
+
+@router.patch(
+    "/{incident_id}/status",
+    response_model=IncidentResponse,
+)
+def change_incident_status(
+    incident_id: UUID,
+    status_update: IncidentStatusUpdate,
+) -> IncidentResponse:
+
+    try:
+        updated_incident = update_incident_status(
+            incident_id=incident_id,
+            new_status=status_update.status,
+        )
+
+        if updated_incident is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Incident not found",
+            )
+
+        return updated_incident
+
+    except InvalidIncidentStatusTransition as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    except IncidentPersistenceError as exc:
+        logger.exception(
+            "Incident status update failed for ID %s",
+            incident_id,
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to update incident status. Please try again later.",
         ) from exc
 
 
@@ -96,10 +150,11 @@ def read_incident(
         return incident
 
     except IncidentPersistenceError as exc:
-        logger.error(
+        logger.exception(
             "Incident retrieval failed for ID %s",
             incident_id,
         )
+
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to retrieve incident. Please try again later.",

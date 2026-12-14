@@ -6,6 +6,16 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 
+# Allowed incident statuses
+IncidentStatus = Literal[
+    "received",
+    "investigating",
+    "identified",
+    "mitigating",
+    "resolved",
+]
+
+
 class IncidentCreate(BaseModel):
     title: str = Field(min_length=5, max_length=200)
 
@@ -16,11 +26,15 @@ class IncidentCreate(BaseModel):
     severity: Literal["low", "medium", "high", "critical"]
 
 
+class IncidentStatusUpdate(BaseModel):
+    status: IncidentStatus
+
+
 class IncidentResponse(BaseModel):
     id: UUID
     title: str
     description: str
     service: str
     severity: str
-    status: str
+    status: IncidentStatus
     created_at: datetime

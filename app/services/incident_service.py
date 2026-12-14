@@ -10,19 +10,32 @@ from app.models.incident import Incident
 from app.schemas.incident import IncidentCreate, IncidentResponse
 
 
-# --------------------------------------------------
-# Logging configuration
-# --------------------------------------------------
-
 logger = logging.getLogger(__name__)
 
 
 # --------------------------------------------------
-# Custom database exception
+# Custom exceptions
 # --------------------------------------------------
 
 class IncidentPersistenceError(Exception):
     """Raised when an incident database operation fails."""
+
+
+class InvalidIncidentStatusTransition(Exception):
+    """Raised when an incident status transition is invalid."""
+
+
+# --------------------------------------------------
+# Allowed status transitions
+# --------------------------------------------------
+
+ALLOWED_STATUS_TRANSITIONS = {
+    "received": {"investigating"},
+    "investigating": {"identified"},
+    "identified": {"mitigating", "investigating"},
+    "mitigating": {"resolved", "investigating"},
+    "resolved": set(),
+}
 
 
 # --------------------------------------------------
@@ -64,9 +77,7 @@ def create_incident(
             )
 
             db.add(new_incident)
-
             db.commit()
-
             db.refresh(new_incident)
 
             return _to_incident_response(new_incident)
@@ -139,4 +150,58 @@ def list_incidents(
 
         raise IncidentPersistenceError(
             "Unable to list incidents due to a database error."
+        ) from exc
+
+
+# --------------------------------------------------
+# Update incident status
+# --------------------------------------------------
+
+def update_incident_status(
+    incident_id: UUID,
+    new_status: str,
+) -> IncidentResponse | None:
+    """
+    Update an incident status after validating its transition.
+
+    Returns None if the incident does not exist.
+    Raises InvalidIncidentStatusTransition for invalid transitions.
+    Raises IncidentPersistenceError for database failures.
+    """
+
+    try:
+        with SessionLocal() as db:
+            incident = db.get(Incident, incident_id)
+
+            if incident is None:
+                return None
+
+            current_status = incident.status
+
+            allowed_statuses = ALLOWED_STATUS_TRANSITIONS.get(
+                current_status,
+                set(),
+            )
+
+            if new_status not in allowed_statuses:
+                raise InvalidIncidentStatusTransition(
+                    f"Cannot transition incident from "
+                    f"'{current_status}' to '{new_status}'."
+                )
+
+            incident.status = new_status
+
+            db.commit()
+            db.refresh(incident)
+
+            return _to_incident_response(incident)
+
+    except SQLAlchemyError as exc:
+        logger.exception(
+            "Database error while updating incident status for %s",
+            incident_id,
+        )
+
+        raise IncidentPersistenceError(
+            "Unable to update incident status due to a database error."
         ) from exc
