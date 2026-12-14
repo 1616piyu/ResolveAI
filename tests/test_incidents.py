@@ -1,0 +1,217 @@
+
+import os
+from collections.abc import Generator
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import delete
+
+os.environ["DB_NAME"] = "resolveai_test"
+
+from app.database import Base, engine
+from app.main import app
+from app.models.incident import Incident
+from app.services.incident_service import IncidentPersistenceError
+import app.routes.incidents as incident_routes
+
+
+@pytest.fixture(scope="session", autouse=True)
+def prepare_test_database():
+    """Create tables in the dedicated test database."""
+
+    if engine.url.database != "resolveai_test":
+        raise RuntimeError(
+            f"Unsafe database selected: {engine.url.database}"
+        )
+
+    Base.metadata.create_all(bind=engine)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def clean_incidents():
+    """Clean incident records before and after each test."""
+
+    with engine.begin() as connection:
+        connection.execute(delete(Incident))
+
+    yield
+
+    with engine.begin() as connection:
+        connection.execute(delete(Incident))
+
+
+@pytest.fixture
+def client() -> Generator[TestClient, None, None]:
+    """Provide a FastAPI test client."""
+
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def valid_incident_payload():
+    return {
+        "title": "Payment Service Timeout",
+        "description": (
+            "Payment API is experiencing timeout errors "
+            "during checkout transactions."
+        ),
+        "service": "payment-service",
+        "severity": "high",
+    }
+
+
+def raise_database_error(*args, **kwargs):
+    """Simulate a database persistence failure."""
+
+    raise IncidentPersistenceError("Simulated database failure")
+
+
+# --------------------------------------------------
+# Normal API tests
+# --------------------------------------------------
+
+def test_create_incident(client: TestClient):
+    payload = valid_incident_payload()
+
+    response = client.post("/incidents", json=payload)
+
+    assert response.status_code == 201
+
+    data = response.json()
+
+    assert data["title"] == payload["title"]
+    assert data["description"] == payload["description"]
+    assert data["service"] == payload["service"]
+    assert data["severity"] == payload["severity"]
+    assert data["status"] == "received"
+    assert "id" in data
+    assert "created_at" in data
+
+
+def test_get_existing_incident(client: TestClient):
+    payload = valid_incident_payload()
+
+    created = client.post("/incidents", json=payload)
+
+    assert created.status_code == 201
+
+    incident_id = created.json()["id"]
+
+    response = client.get(f"/incidents/{incident_id}")
+
+    assert response.status_code == 200
+    assert response.json()["id"] == incident_id
+    assert response.json()["title"] == payload["title"]
+
+
+def test_list_incidents_with_pagination(client: TestClient):
+    for number in range(3):
+        payload = {
+            "title": f"Test Incident Number {number}",
+            "description": (
+                f"This is a test incident description number {number}."
+            ),
+            "service": "test-service",
+            "severity": "medium",
+        }
+
+        response = client.post("/incidents", json=payload)
+        assert response.status_code == 201
+
+    first_page = client.get("/incidents?limit=2&offset=0")
+    second_page = client.get("/incidents?limit=2&offset=1")
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+
+    first_data = first_page.json()
+    second_data = second_page.json()
+
+    assert len(first_data) == 2
+    assert len(second_data) == 2
+
+    first_ids = {item["id"] for item in first_data}
+    second_ids = {item["id"] for item in second_data}
+
+    assert len(first_ids & second_ids) == 1
+
+
+def test_create_incident_with_invalid_data(client: TestClient):
+    payload = valid_incident_payload()
+    payload["severity"] = "extreme"
+
+    response = client.post("/incidents", json=payload)
+
+    assert response.status_code == 422
+
+
+def test_get_nonexistent_incident(client: TestClient):
+    nonexistent_id = str(uuid4())
+
+    response = client.get(f"/incidents/{nonexistent_id}")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Incident not found"
+
+
+# --------------------------------------------------
+# Database error handling tests
+# --------------------------------------------------
+
+def test_create_incident_database_error(
+    client: TestClient,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        incident_routes,
+        "create_incident",
+        raise_database_error,
+    )
+
+    response = client.post(
+        "/incidents",
+        json=valid_incident_payload(),
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Unable to create incident. Please try again later."
+    )
+
+
+def test_list_incidents_database_error(
+    client: TestClient,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        incident_routes,
+        "list_incidents",
+        raise_database_error,
+    )
+
+    response = client.get("/incidents")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Unable to retrieve incidents. Please try again later."
+    )
+
+
+def test_get_incident_database_error(
+    client: TestClient,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        incident_routes,
+        "get_incident",
+        raise_database_error,
+    )
+
+    response = client.get(f"/incidents/{uuid4()}")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Unable to retrieve incident. Please try again later."
+    )

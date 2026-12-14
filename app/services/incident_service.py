@@ -1,95 +1,142 @@
 
+import logging
 from uuid import UUID
+
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import SessionLocal
 from app.models.incident import Incident
 from app.schemas.incident import IncidentCreate, IncidentResponse
 
 
+# --------------------------------------------------
+# Logging configuration
+# --------------------------------------------------
+
+logger = logging.getLogger(__name__)
+
+
+# --------------------------------------------------
+# Custom database exception
+# --------------------------------------------------
+
+class IncidentPersistenceError(Exception):
+    """Raised when an incident database operation fails."""
+
+
+# --------------------------------------------------
+# Database model to response conversion
+# --------------------------------------------------
+
+def _to_incident_response(
+    incident: Incident,
+) -> IncidentResponse:
+    """Convert a database Incident into an API response."""
+
+    return IncidentResponse(
+        id=incident.id,
+        title=incident.title,
+        description=incident.description,
+        service=incident.service,
+        severity=incident.severity,
+        status=incident.status,
+        created_at=incident.created_at,
+    )
+
+
+# --------------------------------------------------
+# Create incident
+# --------------------------------------------------
+
 def create_incident(
     incident_data: IncidentCreate,
 ) -> IncidentResponse:
     """Create and persist a new incident in PostgreSQL."""
 
-    # Open a database session
-    with SessionLocal() as db:
-        # Convert validated API data into a database model
-        new_incident = Incident(
-            title=incident_data.title,
-            description=incident_data.description,
-            service=incident_data.service,
-            severity=incident_data.severity,
-        )
+    try:
+        with SessionLocal() as db:
+            new_incident = Incident(
+                title=incident_data.title,
+                description=incident_data.description,
+                service=incident_data.service,
+                severity=incident_data.severity,
+            )
 
-        # Add the incident to the database session
-        db.add(new_incident)
+            db.add(new_incident)
 
-        # Save the transaction to PostgreSQL
-        db.commit()
+            db.commit()
 
-        # Retrieve generated values such as UUID and created_at
-        db.refresh(new_incident)
+            db.refresh(new_incident)
 
-        # Convert database model to API response schema
-        response = IncidentResponse(
-            id=new_incident.id,
-            title=new_incident.title,
-            description=new_incident.description,
-            service=new_incident.service,
-            severity=new_incident.severity,
-            status=new_incident.status,
-            created_at=new_incident.created_at,
-        )
+            return _to_incident_response(new_incident)
 
-        return response
+    except SQLAlchemyError as exc:
+        logger.exception("Database error while creating incident")
 
+        raise IncidentPersistenceError(
+            "Unable to create incident due to a database error."
+        ) from exc
+
+
+# --------------------------------------------------
+# Retrieve incident
+# --------------------------------------------------
 
 def get_incident(
     incident_id: UUID,
 ) -> IncidentResponse | None:
-    """Retrieve an incident from PostgreSQL by its UUID."""
+    """Retrieve an incident by its UUID."""
 
-    with SessionLocal() as db:
-        incident = db.get(Incident, incident_id)
+    try:
+        with SessionLocal() as db:
+            incident = db.get(Incident, incident_id)
 
-        if incident is None:
-            return None
+            if incident is None:
+                return None
 
-        return IncidentResponse(
-            id=incident.id,
-            title=incident.title,
-            description=incident.description,
-            service=incident.service,
-            severity=incident.severity,
-            status=incident.status,
-            created_at=incident.created_at,
+            return _to_incident_response(incident)
+
+    except SQLAlchemyError as exc:
+        logger.exception(
+            "Database error while retrieving incident %s",
+            incident_id,
         )
 
+        raise IncidentPersistenceError(
+            "Unable to retrieve incident due to a database error."
+        ) from exc
+
+
+# --------------------------------------------------
+# List incidents with pagination
+# --------------------------------------------------
 
 def list_incidents(
     limit: int = 10,
     offset: int = 0,
 ) -> list[IncidentResponse]:
-    with SessionLocal() as db:
-        statement = (
-            select(Incident)
-            .order_by(Incident.created_at.desc())
-            .limit(limit)
-            .offset(offset)
-        )
+    """Retrieve incidents using pagination."""
 
-        incidents = db.scalars(statement).all()
-
-        return [
-            IncidentResponse(
-                id=incident.id,
-                title=incident.title,
-                description=incident.description,
-                service=incident.service,
-                severity=incident.severity,
-                status=incident.status,
-                created_at=incident.created_at,
+    try:
+        with SessionLocal() as db:
+            statement = (
+                select(Incident)
+                .order_by(Incident.created_at.desc())
+                .limit(limit)
+                .offset(offset)
             )
-            for incident in incidents
-        ]
+
+            incidents = db.scalars(statement).all()
+
+            return [
+                _to_incident_response(incident)
+                for incident in incidents
+            ]
+
+    except SQLAlchemyError as exc:
+        logger.exception("Database error while listing incidents")
+
+        raise IncidentPersistenceError(
+            "Unable to list incidents due to a database error."
+        ) from exc
