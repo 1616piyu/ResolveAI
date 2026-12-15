@@ -83,7 +83,8 @@ def test_classification_returns_matched_keywords():
         service="payment-service",
     )
 
-    assert "database" in result.matched_keywords
+    assert result.category == "database"
+    assert "database connection" in result.matched_keywords
     assert "postgresql" in result.matched_keywords
     assert result.explanation
 
@@ -97,3 +98,34 @@ def test_unknown_classification_has_no_matched_keywords():
 
     assert result.category == "unknown"
     assert result.matched_keywords == ()
+
+
+def test_classification_returns_category_scores():
+    result = classify_incident(
+        title="PostgreSQL database connection failure",
+        description="Database connection timeout",
+        service="payment-service",
+    )
+
+    assert result.category == "database"
+    assert result.scores
+    assert result.scores[0] == ("database", 2)
+
+
+def test_equal_top_scores_return_unknown():
+    result = classify_incident(
+        title="Database network issue",
+        description="An unexpected problem occurred",
+        service="general-service",
+    )
+
+    assert result.category == "unknown"
+    assert result.tied_categories == (
+        "database",
+        "network",
+    )
+    assert result.scores == (
+        ("database", 1),
+        ("network", 1),
+    )
+    assert "ambiguous" in result.explanation.lower()
