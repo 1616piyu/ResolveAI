@@ -38,6 +38,13 @@ class Incident(Base):
         nullable=False,
     )
 
+    category: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default="unknown",
+        server_default="unknown",
+    )
+
     status: Mapped[str] = mapped_column(
         String(30),
         nullable=False,

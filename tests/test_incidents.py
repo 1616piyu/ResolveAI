@@ -85,9 +85,82 @@ def test_create_incident(client: TestClient):
     assert data["description"] == payload["description"]
     assert data["service"] == payload["service"]
     assert data["severity"] == payload["severity"]
+    assert data["category"] == "unknown"
     assert data["status"] == "received"
     assert "id" in data
     assert "created_at" in data
+
+
+def test_create_incident_with_automatic_classification(
+    client: TestClient,
+):
+    """Verify the API automatically classifies database incidents."""
+
+    payload = {
+        "title": "Database connection failure",
+        "description": (
+            "PostgreSQL connection timeout detected "
+            "during payment processing."
+        ),
+        "service": "payment-service",
+        "severity": "high",
+    }
+
+    response = client.post("/incidents", json=payload)
+
+    assert response.status_code == 201
+
+    data = response.json()
+
+    assert data["category"] == "database"
+    assert data["status"] == "received"
+
+
+def test_incident_category_persists_after_retrieval(
+    client: TestClient,
+):
+    """Verify the classified category is persisted in PostgreSQL."""
+
+    payload = {
+        "title": "Authentication failed",
+        "description": (
+            "Invalid token received while accessing the API."
+        ),
+        "service": "identity-service",
+        "severity": "critical",
+    }
+
+    created = client.post("/incidents", json=payload)
+
+    assert created.status_code == 201
+
+    incident_id = created.json()["id"]
+
+    retrieved = client.get(f"/incidents/{incident_id}")
+
+    assert retrieved.status_code == 200
+    assert retrieved.json()["category"] == "authentication"
+    assert retrieved.json()["id"] == incident_id
+
+
+def test_incident_without_matching_keywords_is_unknown(
+    client: TestClient,
+):
+    """Incidents without matching evidence should be unknown."""
+
+    payload = {
+        "title": "Unexpected operational issue",
+        "description": (
+            "An unusual event occurred during normal operations."
+        ),
+        "service": "general-service",
+        "severity": "medium",
+    }
+
+    response = client.post("/incidents", json=payload)
+
+    assert response.status_code == 201
+    assert response.json()["category"] == "unknown"
 
 
 def test_get_existing_incident(client: TestClient):
@@ -233,7 +306,6 @@ def test_invalid_incident_status_transition(client: TestClient):
 
     assert response.status_code == 409
 
-    # Verify that the rejected transition did not modify the database.
     current = client.get(f"/incidents/{incident_id}")
 
     assert current.status_code == 200
@@ -282,7 +354,6 @@ def test_update_incident_status_after_resolution(client: TestClient):
 
     incident_id = created.json()["id"]
 
-    # Progress the incident through valid transitions.
     for next_status in [
         "investigating",
         "identified",
@@ -295,7 +366,6 @@ def test_update_incident_status_after_resolution(client: TestClient):
         )
         assert response.status_code == 200
 
-    # Attempt to reopen the resolved incident.
     rejected = client.patch(
         f"/incidents/{incident_id}/status",
         json={"status": "investigating"},

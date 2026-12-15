@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import SessionLocal
 from app.models.incident import Incident
 from app.schemas.incident import IncidentCreate, IncidentResponse
+from app.services.incident_classifier import classify_incident
 
 
 logger = logging.getLogger(__name__)
@@ -53,27 +54,41 @@ def _to_incident_response(
         description=incident.description,
         service=incident.service,
         severity=incident.severity,
+        category=incident.category,
         status=incident.status,
         created_at=incident.created_at,
     )
 
 
 # --------------------------------------------------
-# Create incident
+# Create incident with automatic classification
 # --------------------------------------------------
 
 def create_incident(
     incident_data: IncidentCreate,
 ) -> IncidentResponse:
-    """Create and persist a new incident in PostgreSQL."""
+    """Classify and persist a new incident in PostgreSQL."""
 
     try:
+        classification = classify_incident(
+            title=incident_data.title,
+            description=incident_data.description,
+            service=incident_data.service,
+        )
+
+        logger.info(
+            "Incident classified as '%s' using keywords: %s",
+            classification.category,
+            classification.matched_keywords,
+        )
+
         with SessionLocal() as db:
             new_incident = Incident(
                 title=incident_data.title,
                 description=incident_data.description,
                 service=incident_data.service,
                 severity=incident_data.severity,
+                category=classification.category,
             )
 
             db.add(new_incident)
