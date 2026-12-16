@@ -14,10 +14,6 @@ from app.services.incident_classifier import classify_incident
 logger = logging.getLogger(__name__)
 
 
-# --------------------------------------------------
-# Custom exceptions
-# --------------------------------------------------
-
 class IncidentPersistenceError(Exception):
     """Raised when an incident database operation fails."""
 
@@ -25,10 +21,6 @@ class IncidentPersistenceError(Exception):
 class InvalidIncidentStatusTransition(Exception):
     """Raised when an incident status transition is invalid."""
 
-
-# --------------------------------------------------
-# Allowed status transitions
-# --------------------------------------------------
 
 ALLOWED_STATUS_TRANSITIONS = {
     "received": {"investigating"},
@@ -39,14 +31,29 @@ ALLOWED_STATUS_TRANSITIONS = {
 }
 
 
-# --------------------------------------------------
-# Database model to response conversion
-# --------------------------------------------------
-
 def _to_incident_response(
     incident: Incident,
 ) -> IncidentResponse:
-    """Convert a database Incident into an API response."""
+    """
+    Convert a database Incident into an API response,
+    including its classification evidence.
+    """
+
+    default_details = {
+        "matched_keywords": [],
+        "explanation": (
+            "Classification details are unavailable for this incident."
+        ),
+        "scores": [],
+        "tied_categories": [],
+    }
+
+    stored_details = incident.classification_details or {}
+
+    classification_details = {
+        **default_details,
+        **stored_details,
+    }
 
     return IncidentResponse(
         id=incident.id,
@@ -55,14 +62,11 @@ def _to_incident_response(
         service=incident.service,
         severity=incident.severity,
         category=incident.category,
+        classification_details=classification_details,
         status=incident.status,
         created_at=incident.created_at,
     )
 
-
-# --------------------------------------------------
-# Create incident with automatic classification
-# --------------------------------------------------
 
 def create_incident(
     incident_data: IncidentCreate,
@@ -82,6 +86,20 @@ def create_incident(
             classification.matched_keywords,
         )
 
+        classification_details = {
+            "matched_keywords": list(
+                classification.matched_keywords
+            ),
+            "explanation": classification.explanation,
+            "scores": [
+                [category, score]
+                for category, score in classification.scores
+            ],
+            "tied_categories": list(
+                classification.tied_categories
+            ),
+        }
+
         with SessionLocal() as db:
             new_incident = Incident(
                 title=incident_data.title,
@@ -89,6 +107,7 @@ def create_incident(
                 service=incident_data.service,
                 severity=incident_data.severity,
                 category=classification.category,
+                classification_details=classification_details,
             )
 
             db.add(new_incident)
@@ -105,18 +124,19 @@ def create_incident(
         ) from exc
 
 
-# --------------------------------------------------
-# Retrieve incident
-# --------------------------------------------------
-
 def get_incident(
     incident_id: UUID,
 ) -> IncidentResponse | None:
-    """Retrieve an incident by its UUID."""
+    """Retrieve an incident by its ID."""
 
     try:
         with SessionLocal() as db:
-            incident = db.get(Incident, incident_id)
+            statement = select(Incident).where(
+                Incident.id == incident_id
+            )
+
+            result = db.execute(statement)
+            incident = result.scalar_one_or_none()
 
             if incident is None:
                 return None
@@ -134,15 +154,11 @@ def get_incident(
         ) from exc
 
 
-# --------------------------------------------------
-# List incidents with pagination
-# --------------------------------------------------
-
 def list_incidents(
     limit: int = 10,
     offset: int = 0,
 ) -> list[IncidentResponse]:
-    """Retrieve incidents using pagination."""
+    """Retrieve incidents with pagination."""
 
     try:
         with SessionLocal() as db:
@@ -153,7 +169,8 @@ def list_incidents(
                 .offset(offset)
             )
 
-            incidents = db.scalars(statement).all()
+            result = db.execute(statement)
+            incidents = result.scalars().all()
 
             return [
                 _to_incident_response(incident)
@@ -164,44 +181,40 @@ def list_incidents(
         logger.exception("Database error while listing incidents")
 
         raise IncidentPersistenceError(
-            "Unable to list incidents due to a database error."
+            "Unable to retrieve incidents due to a database error."
         ) from exc
 
-
-# --------------------------------------------------
-# Update incident status
-# --------------------------------------------------
 
 def update_incident_status(
     incident_id: UUID,
     new_status: str,
 ) -> IncidentResponse | None:
     """
-    Update an incident status after validating its transition.
-
-    Returns None if the incident does not exist.
-    Raises InvalidIncidentStatusTransition for invalid transitions.
-    Raises IncidentPersistenceError for database failures.
+    Update an incident's status after validating
+    the allowed lifecycle transition.
     """
 
     try:
         with SessionLocal() as db:
-            incident = db.get(Incident, incident_id)
+            statement = select(Incident).where(
+                Incident.id == incident_id
+            )
+
+            result = db.execute(statement)
+            incident = result.scalar_one_or_none()
 
             if incident is None:
                 return None
 
-            current_status = incident.status
-
             allowed_statuses = ALLOWED_STATUS_TRANSITIONS.get(
-                current_status,
+                incident.status,
                 set(),
             )
 
             if new_status not in allowed_statuses:
                 raise InvalidIncidentStatusTransition(
                     f"Cannot transition incident from "
-                    f"'{current_status}' to '{new_status}'."
+                    f"'{incident.status}' to '{new_status}'."
                 )
 
             incident.status = new_status
@@ -213,7 +226,7 @@ def update_incident_status(
 
     except SQLAlchemyError as exc:
         logger.exception(
-            "Database error while updating incident status for %s",
+            "Database error while updating incident status %s",
             incident_id,
         )
 

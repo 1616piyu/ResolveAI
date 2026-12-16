@@ -143,6 +143,70 @@ def test_incident_category_persists_after_retrieval(
     assert retrieved.json()["id"] == incident_id
 
 
+def test_classification_details_persist_after_retrieval(
+    client: TestClient,
+):
+    """
+    Verify all classification evidence survives
+    PostgreSQL persistence and API retrieval.
+    """
+
+    payload = {
+        "title": "Database connection failure",
+        "description": (
+            "PostgreSQL connection timeout detected "
+            "during payment processing."
+        ),
+        "service": "payment-service",
+        "severity": "high",
+    }
+
+    created = client.post("/incidents", json=payload)
+
+    assert created.status_code == 201
+
+    created_data = created.json()
+    incident_id = created_data["id"]
+
+    created_details = created_data["classification_details"]
+
+    assert created_data["category"] == "database"
+    assert created_details["matched_keywords"]
+    assert created_details["explanation"]
+    assert created_details["scores"]
+    assert isinstance(created_details["tied_categories"], list)
+
+    retrieved = client.get(f"/incidents/{incident_id}")
+
+    assert retrieved.status_code == 200
+
+    retrieved_data = retrieved.json()
+    retrieved_details = retrieved_data["classification_details"]
+
+    assert retrieved_data["id"] == incident_id
+    assert retrieved_data["category"] == "database"
+
+    assert (
+        retrieved_details["matched_keywords"]
+        == created_details["matched_keywords"]
+    )
+
+    assert (
+        retrieved_details["explanation"]
+        == created_details["explanation"]
+    )
+
+    assert (
+        retrieved_details["scores"]
+        == created_details["scores"]
+    )
+
+    assert (
+        retrieved_details["tied_categories"]
+        == created_details["tied_categories"]
+    )
+
+
 def test_incident_without_matching_keywords_is_unknown(
     client: TestClient,
 ):

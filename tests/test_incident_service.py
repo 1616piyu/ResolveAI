@@ -26,7 +26,8 @@ class FailingSession:
 
     def commit(self):
         raise SQLAlchemyError("Simulated database failure")
-
+    def execute(self, statement):
+        raise SQLAlchemyError("Simulated database failure")
     def get(self, model, record_id):
         raise SQLAlchemyError("Simulated database failure")
 

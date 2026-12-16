@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 IncidentStatus = Literal[
@@ -36,6 +36,19 @@ class IncidentStatusUpdate(BaseModel):
     status: IncidentStatus
 
 
+class ClassificationDetails(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    matched_keywords: list[str] = Field(default_factory=list)
+    explanation: str
+    scores: list[tuple[IncidentCategory, int]] = Field(
+        default_factory=list
+    )
+    tied_categories: list[IncidentCategory] = Field(
+        default_factory=list
+    )
+
+
 class IncidentResponse(BaseModel):
     id: UUID
     title: str
@@ -43,5 +56,6 @@ class IncidentResponse(BaseModel):
     service: str
     severity: str
     category: IncidentCategory
+    classification_details: ClassificationDetails
     status: IncidentStatus
     created_at: datetime

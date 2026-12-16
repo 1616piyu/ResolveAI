@@ -1,9 +1,10 @@
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, String, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -43,6 +44,12 @@ class Incident(Base):
         nullable=False,
         default="unknown",
         server_default="unknown",
+    )
+
+    classification_details: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
     )
 
     status: Mapped[str] = mapped_column(
