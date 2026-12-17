@@ -1,4 +1,5 @@
-﻿# Environment variables and secrets
+
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
@@ -21,10 +22,25 @@ htmlcov/
 *.log
 *.sqlite3
 *.db
+# Node.js dependencies
+node_modules/
 
 # Build artifacts
 build/
 dist/
+
+# Generated local agent tooling
+.github/modernize/
+
+# Node.js dependencies
+node_modules/
+
+# Build artifacts
+build/
+dist/
+
+# Generated local agent tooling
+.github/modernize/
 
 # IDE and operating system files
 .vscode/
