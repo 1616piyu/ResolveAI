@@ -1,0 +1,36 @@
+
+services:
+  api:
+    image: resolveai-api:v0.1.0
+    container_name: resolveai-api
+    ports:
+      - "8000:8000"
+    environment:
+      DB_USER: resolveai_user
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in your .env file}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: resolveai
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:16
+    container_name: resolveai-db
+    environment:
+      POSTGRES_USER: resolveai_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in your .env file}
+      POSTGRES_DB: resolveai
+    volumes:
+      - resolveai_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U resolveai_user -d resolveai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  resolveai_postgres_data:

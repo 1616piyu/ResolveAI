@@ -22,15 +22,6 @@ htmlcov/
 *.log
 *.sqlite3
 *.db
-# Node.js dependencies
-node_modules/
-
-# Build artifacts
-build/
-dist/
-
-# Generated local agent tooling
-.github/modernize/
 
 # Node.js dependencies
 node_modules/
@@ -38,6 +29,12 @@ node_modules/
 # Build artifacts
 build/
 dist/
+frontend/.vite/
+
+# Docker overrides and local data
+docker-compose.override.yaml
+docker-compose.override.yml
+incidents_migration.json
 
 # Generated local agent tooling
 .github/modernize/
