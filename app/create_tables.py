@@ -1,5 +1,5 @@
 from app.database import Base, engine
-from app.models.incident import Incident
+from app.models import Incident, RunbookChunk  # Register all database models
 
 Base.metadata.create_all(bind=engine)
 

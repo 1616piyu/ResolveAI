@@ -16,7 +16,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: resolveai_user
           POSTGRES_PASSWORD: ci_test_password
@@ -52,6 +52,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest
+
+      - name: Enable PostgreSQL vector extension
+        run: |
+          python -c "import psycopg; conn = psycopg.connect('host=localhost port=5432 dbname=resolveai_test user=resolveai_user password=ci_test_password'); conn.execute('CREATE EXTENSION IF NOT EXISTS vector'); conn.commit(); conn.close()"
 
       - name: Run automated tests
         run: python -m pytest -q
