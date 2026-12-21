@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resolveai-api
+  namespace: resolveai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: resolveai-api
+  template:
+    metadata:
+      labels:
+        app: resolveai-api
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16
+          command:
+            - sh
+            - -c
+            - |
+              until pg_isready -h resolveai-postgres -p 5432 -U "$DB_USER" -d "$DB_NAME"; do
+                echo "Waiting for PostgreSQL..."
+                sleep 2
+              done
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: resolveai-db-secret
+                  key: DB_USER
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: resolveai-db-secret
+                  key: DB_NAME
+
+      containers:
+        - name: api
+          image: resolveai-api:v0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+              name: http
+
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: resolveai-db-secret
+                  key: DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: resolveai-db-secret
+                  key: DB_PASSWORD
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: resolveai-db-secret
+                  key: DB_NAME
+            - name: DB_HOST
+              value: resolveai-postgres
+            - name: DB_PORT
+              value: "5432"
+
+          command:
+            - sh
+            - -c
+          args:
+            - |
+              python -m app.create_tables &&
+              uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 15
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
