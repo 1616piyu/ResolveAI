@@ -1,21 +1,39 @@
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+const API_BASE_URL =
+    import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 async function request(endpoint, options = {}) {
+    const { timeoutMs = 30000, ...fetchOptions } = options;
+
+    const controller = new AbortController();
+
+    const timeoutId = setTimeout(() => {
+        controller.abort();
+    }, timeoutMs);
+
     let response;
 
     try {
         response = await fetch(`${API_BASE_URL}${endpoint}`, {
-            ...options,
+            ...fetchOptions,
+            signal: controller.signal,
             headers: {
                 "Content-Type": "application/json",
-                ...options.headers,
+                ...fetchOptions.headers,
             },
         });
-    } catch {
+    } catch (error) {
+        if (error.name === "AbortError") {
+            throw new Error(
+                `Request timed out after ${Math.round(timeoutMs / 1000)} seconds. The backend may still be processing the request.`
+            );
+        }
+
         throw new Error(
             "Unable to connect to ResolveAI backend. Check that FastAPI is running."
         );
+    } finally {
+        clearTimeout(timeoutId);
     }
 
     const data = await response.json().catch(() => null);
@@ -57,5 +75,16 @@ export const incidentApi = {
             method: "PATCH",
             body: JSON.stringify({ status }),
         });
+    },
+
+    investigateIncident(id) {
+        return request(`/incidents/${id}/investigate`, {
+            method: "POST",
+            timeoutMs: 180000,
+        });
+    },
+
+    getInvestigationHistory(id) {
+        return request(`/incidents/${id}/investigations`);
     },
 };

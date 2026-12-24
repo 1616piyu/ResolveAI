@@ -59,3 +59,30 @@ class IncidentResponse(BaseModel):
     classification_details: ClassificationDetails
     status: IncidentStatus
     created_at: datetime
+
+
+class InvestigationResponse(BaseModel):
+    incident_id: UUID
+    investigation_status: str
+    root_cause: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    hypotheses: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+    missing_evidence: list[str] = Field(default_factory=list)
+    recommended_actions: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+
+class InvestigationHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    incident_id: UUID
+    investigation_status: str
+    root_cause: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    hypotheses: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+    missing_evidence: list[str] = Field(default_factory=list)
+    recommended_actions: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+    created_at: datetime

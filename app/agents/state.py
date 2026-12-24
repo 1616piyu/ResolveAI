@@ -1,5 +1,5 @@
 
-from typing import TypedDict
+from typing import Any, TypedDict
 
 
 class InvestigationState(TypedDict, total=False):
@@ -9,15 +9,24 @@ class InvestigationState(TypedDict, total=False):
     description: str
     service: str
     severity: str
+    category: str
+    status: str
 
-    # Evidence collected during investigation
+    # Evidence collected
     logs: list[str]
-    runbook_context: list[str]
-    similar_incidents: list[str]
+    runbook_context: list[dict[str, Any]]
+    similar_incidents: list[dict[str, Any]]
 
-    # Investigation findings
+    # AI investigation findings
     hypotheses: list[str]
     root_cause: str
     confidence: float
     evidence: list[str]
+    missing_evidence: list[str]
+
+    # AI remediation recommendations
     recommended_actions: list[str]
+
+    # Workflow tracking
+    investigation_status: str
+    errors: list[str]

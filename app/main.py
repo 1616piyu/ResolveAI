@@ -8,6 +8,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import engine
 from app.routes.incidents import router as incidents_router
+from app.routes.runbooks import router as runbooks_router
+from app.routes.retrieval import router as retrieval_router
 
 
 logger = logging.getLogger(__name__)
@@ -93,3 +95,5 @@ def readiness_check():
 # --------------------------------------------------
 
 app.include_router(incidents_router)
+app.include_router(runbooks_router)
+app.include_router(retrieval_router)

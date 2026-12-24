@@ -9,6 +9,7 @@ from app.database import SessionLocal
 from app.models.incident import Incident
 from app.schemas.incident import IncidentCreate, IncidentResponse
 from app.services.incident_classifier import classify_incident
+from app.services.incident_embedding import generate_incident_embedding
 
 
 logger = logging.getLogger(__name__)
@@ -71,7 +72,12 @@ def _to_incident_response(
 def create_incident(
     incident_data: IncidentCreate,
 ) -> IncidentResponse:
-    """Classify and persist a new incident in PostgreSQL."""
+    """
+    Classify and persist a new incident in PostgreSQL.
+
+    Generate its vector embedding after successfully saving it.
+    Embedding failure does not prevent incident creation.
+    """
 
     try:
         classification = classify_incident(
@@ -110,9 +116,36 @@ def create_incident(
                 classification_details=classification_details,
             )
 
+            # Save the incident first.
             db.add(new_incident)
             db.commit()
             db.refresh(new_incident)
+
+            logger.info(
+                "Incident created successfully: %s",
+                new_incident.id,
+            )
+
+            # Generate and store its embedding.
+            # This is a separate operation so an AI failure
+            # cannot undo the successfully saved incident.
+            try:
+                generate_incident_embedding(
+                    db=db,
+                    incident=new_incident,
+                )
+
+                logger.info(
+                    "Generated embedding for incident %s",
+                    new_incident.id,
+                )
+
+            except Exception:
+                logger.exception(
+                    "Incident %s was saved, but embedding "
+                    "generation failed.",
+                    new_incident.id,
+                )
 
             return _to_incident_response(new_incident)
 

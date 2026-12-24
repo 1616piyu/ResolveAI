@@ -985,3 +985,134 @@ button:disabled {
     padding: 18px;
   }
 }
+/* =========================================
+   AI ROOT CAUSE INVESTIGATION
+========================================= */
+
+.investigation-section {
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+
+.investigation-section>h4 {
+  margin-bottom: 8px;
+}
+
+.investigation-button {
+  width: 100%;
+  margin: 14px 0;
+  min-height: 42px;
+}
+
+.investigation-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.investigation-history {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.investigation-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.investigation-history-heading h4 {
+  margin: 0;
+}
+
+.investigation-result {
+  background: var(--panel-light);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.investigation-result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.investigation-result-header strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.investigation-confidence {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.investigation-confidence span {
+  color: var(--muted);
+}
+
+.investigation-confidence strong {
+  color: var(--blue);
+  font-size: 15px;
+}
+
+.investigation-result h5 {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  margin: 16px 0 8px;
+}
+
+.investigation-result .description-text {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.investigation-subsection {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.investigation-subsection ul {
+  padding-left: 19px;
+  margin: 8px 0 0;
+}
+
+.investigation-subsection li {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.investigation-subsection .muted-text {
+  font-size: 12px;
+}
+
+.investigation-result>.muted-text {
+  margin-top: 16px;
+  font-size: 11px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.investigation-section>.muted-text {
+  line-height: 1.6;
+}

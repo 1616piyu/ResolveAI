@@ -25,13 +25,50 @@ const EMPTY_FORM = {
 function formatDate(value) {
   if (!value) return "Unknown";
 
-  return new Date(value).toLocaleString("en-IN", {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "Unknown";
+
+  return date.toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function formatFinding(value) {
+  if (typeof value === "string") return value;
+
+  if (value && typeof value === "object") {
+    return (
+      value.description ||
+      value.recommendation ||
+      value.action ||
+      JSON.stringify(value)
+    );
+  }
+
+  return String(value);
+}
+
+function InvestigationList({ title, items }) {
+  return (
+    <div className="investigation-subsection">
+      <h5>{title}</h5>
+
+      {Array.isArray(items) && items.length > 0 ? (
+        <ul>
+          {items.map((item, index) => (
+            <li key={index}>{formatFinding(item)}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted-text">No information available.</p>
+      )}
+    </div>
+  );
 }
 
 function App() {
@@ -43,6 +80,10 @@ function App() {
   const [submitting, setSubmitting] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
+  const [investigating, setInvestigating] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [investigationHistory, setInvestigationHistory] = useState([]);
+
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -53,7 +94,7 @@ function App() {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
 
-  // Reusable function for manual refresh.
+  // Load incidents from the backend.
   const loadIncidents = useCallback(async (showLoader = true) => {
     if (showLoader) setLoading(true);
 
@@ -78,7 +119,6 @@ function App() {
   }, []);
 
   // Initial data loading.
-  // State updates happen after the API request completes.
   useEffect(() => {
     let ignore = false;
 
@@ -113,6 +153,50 @@ function App() {
     };
   }, []);
 
+  // Load investigation history whenever the selected incident changes.
+  useEffect(() => {
+    const incidentId = selectedIncident?.id;
+
+    if (!incidentId) {
+      setInvestigationHistory([]);
+      setLoadingHistory(false);
+      return;
+    }
+
+    let ignore = false;
+
+    async function loadHistory() {
+      setLoadingHistory(true);
+      setInvestigationHistory([]);
+
+      try {
+        const history =
+          await incidentApi.getInvestigationHistory(incidentId);
+
+        if (!ignore) {
+          setInvestigationHistory(
+            Array.isArray(history) ? history : []
+          );
+        }
+      } catch (err) {
+        if (!ignore) {
+          setError(`Unable to load investigation history: ${err.message}`);
+        }
+      } finally {
+        if (!ignore) {
+          setLoadingHistory(false);
+        }
+      }
+    }
+
+    loadHistory();
+
+    return () => {
+      ignore = true;
+    };
+  }, [selectedIncident?.id]);
+
+  // Dashboard statistics.
   const stats = useMemo(() => {
     const total = incidents.length;
 
@@ -129,15 +213,16 @@ function App() {
     return { total, active, resolved, critical };
   }, [incidents]);
 
+  // Search and filters.
   const filteredIncidents = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return incidents.filter((item) => {
       const matchesSearch =
         !query ||
-        item.title.toLowerCase().includes(query) ||
-        item.service.toLowerCase().includes(query) ||
-        item.id.toLowerCase().includes(query);
+        (item.title || "").toLowerCase().includes(query) ||
+        (item.service || "").toLowerCase().includes(query) ||
+        (item.id || "").toLowerCase().includes(query);
 
       const matchesStatus =
         statusFilter === "all" || item.status === statusFilter;
@@ -149,6 +234,7 @@ function App() {
     });
   }, [incidents, search, statusFilter, severityFilter]);
 
+  // Create incident.
   async function handleCreateIncident(event) {
     event.preventDefault();
 
@@ -171,6 +257,7 @@ function App() {
     }
   }
 
+  // Update incident lifecycle status.
   async function handleStatusUpdate(nextStatus) {
     if (!selectedIncident || updatingStatus) return;
 
@@ -199,6 +286,51 @@ function App() {
     }
   }
 
+
+  // Run AI investigation and retrieve the persisted result.
+  async function handleInvestigation() {
+    if (!selectedIncident || investigating) return;
+
+    const incidentId = selectedIncident.id;
+
+    setInvestigating(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      const result = await incidentApi.investigateIncident(incidentId);
+
+      if (result.investigation_status === "root_cause_analysis_completed") {
+        setSuccess("AI investigation completed and saved successfully.");
+      } else {
+        setError(
+          result.errors?.join(" ") ||
+          `Investigation finished with status: ${result.investigation_status}`
+        );
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      try {
+        const history =
+          await incidentApi.getInvestigationHistory(incidentId);
+
+        setInvestigationHistory(
+          Array.isArray(history) ? history : []
+        );
+      } catch (historyError) {
+        console.error(
+          "Unable to refresh investigation history:",
+          historyError
+        );
+      }
+
+      setInvestigating(false);
+    }
+  }
+
+
+  // Refresh incidents.
   async function handleRefresh() {
     setRefreshing(true);
     setSuccess("");
@@ -206,6 +338,7 @@ function App() {
     await loadIncidents(false);
   }
 
+  // Select incident.
   function selectIncident(incident) {
     setSelectedIncident(incident);
     setError("");
@@ -215,6 +348,8 @@ function App() {
   const nextStatuses = selectedIncident
     ? STATUS_FLOW[selectedIncident.status] || []
     : [];
+
+  const latestInvestigation = investigationHistory[0];
 
   return (
     <div className="app-shell">
@@ -588,6 +723,124 @@ function App() {
                     )}
                 </div>
 
+                {/* AI investigation */}
+                <div className="detail-section investigation-section">
+                  <h4>AI root cause investigation</h4>
+
+                  <p className="muted-text">
+                    Analyze this incident using ResolveAI's AI-powered
+                    investigation workflow.
+                  </p>
+
+                  <button
+                    className="button button-primary investigation-button"
+                    onClick={handleInvestigation}
+                    disabled={investigating || loadingHistory}
+                  >
+                    {investigating
+                      ? "Investigating..."
+                      : "Run AI investigation"}
+                  </button>
+
+                  {loadingHistory ? (
+                    <p className="muted-text">
+                      Loading investigation history...
+                    </p>
+                  ) : investigationHistory.length === 0 ? (
+                    <p className="muted-text">
+                      No previous investigation available for this incident.
+                    </p>
+                  ) : (
+                    <div className="investigation-history">
+                      <div className="investigation-history-heading">
+                        <h4>Investigation history</h4>
+                        <span className="record-count">
+                          {investigationHistory.length} records
+                        </span>
+                      </div>
+
+                      {investigationHistory.map((item, index) => {
+                        const confidence = Number(item.confidence);
+
+                        return (
+                          <article
+                            className="investigation-result"
+                            key={item.id || index}
+                          >
+                            <div className="investigation-result-header">
+                              <strong>
+                                Investigation #{investigationHistory.length - index}
+                              </strong>
+
+                              <span className="category-label">
+                                {item.investigation_status ||
+                                  item.status ||
+                                  "Completed"}
+                              </span>
+                            </div>
+
+                            <div className="investigation-confidence">
+                              <span>Confidence</span>
+                              <strong>
+                                {Number.isFinite(confidence)
+                                  ? `${Math.round(confidence * 100)}%`
+                                  : "Not available"}
+                              </strong>
+                            </div>
+
+                            <h5>Root cause analysis</h5>
+
+                            <p className="description-text">
+                              {item.root_cause ||
+                                "No root cause details available."}
+                            </p>
+
+                            <InvestigationList
+                              title="Hypotheses"
+                              items={item.hypotheses}
+                            />
+
+                            <InvestigationList
+                              title="Evidence"
+                              items={item.evidence}
+                            />
+
+                            <InvestigationList
+                              title="Missing evidence"
+                              items={item.missing_evidence}
+                            />
+
+                            <InvestigationList
+                              title="Recommended actions"
+                              items={item.recommended_actions}
+                            />
+
+                            {Array.isArray(item.errors) &&
+                              item.errors.length > 0 && (
+                                <InvestigationList
+                                  title="Investigation warnings"
+                                  items={item.errors}
+                                />
+                              )}
+
+                            <p className="muted-text">
+                              Created: {formatDate(item.created_at)}
+                            </p>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {latestInvestigation && (
+                    <p className="muted-text">
+                      Latest investigation:{" "}
+                      {formatDate(latestInvestigation.created_at)}
+                    </p>
+                  )}
+                </div>
+
+                {/* Lifecycle management */}
                 <div className="detail-section lifecycle-section">
                   <h4>Lifecycle management</h4>
 
@@ -628,6 +881,7 @@ function App() {
         </footer>
       </main>
 
+      {/* Create incident modal */}
       {showCreateForm && (
         <div
           className="modal-backdrop"
